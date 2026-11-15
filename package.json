@@ -1,0 +1,7 @@
+{
+  "name": "galeria-local",
+  "version": "1.0.0",
+  "description": "Galeria local de imagens e vídeos, sem dependências",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

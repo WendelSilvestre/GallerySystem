@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galeria</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <nav id="crumbs" aria-label="Caminho"></nav>
+  <input id="q" type="search" placeholder="Buscar pelo nome…" aria-label="Buscar">
+  <div class="seg" id="filter" role="group" aria-label="Tipo">
+    <button data-v="all" class="on">Tudo</button><button data-v="image">Fotos</button><button data-v="video">Vídeos</button>
+  </div>
+  <select id="sort" aria-label="Ordenar"><option value="recent">Mais recentes</option><option value="old">Mais antigos</option><option value="name">Nome</option><option value="size">Maiores</option></select>
+  <input id="dens" type="range" min="2" max="8" value="5" aria-label="Tamanho das miniaturas">
+</header>
+<main>
+  <section class="head"><h1 id="title"></h1><p id="stats"></p></section>
+  <section id="folders" class="folders"></section>
+  <section id="grid" class="grid"></section>
+  <p id="empty" class="empty" hidden></p>
+</main>
+<div id="lb" class="lb" hidden>
+  <div class="stage" id="stage"></div>
+  <button class="nav prev" aria-label="Anterior">‹</button><button class="nav next" aria-label="Próximo">›</button>
+  <div class="lbbar"><span id="cap"></span><span id="speeds" class="seg"></span><button id="close" aria-label="Fechar">Fechar</button></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
