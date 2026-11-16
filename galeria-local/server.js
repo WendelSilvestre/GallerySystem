@@ -1,4 +1,5 @@
 // Servidor local: lê a pasta definida em .env, mede os arquivos e gera miniaturas em cache.
+const { pipeline } = require('stream');
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process'), crypto = require('crypto');
 
 try { // mini parser de .env
@@ -10,6 +11,7 @@ try { // mini parser de .env
 
 const ROOT = path.resolve(__dirname, process.env.GALLERY_PATH || '../gallery');
 const PORT = +process.env.PORT || 3000;
+const HOST = process.env.HOST || '127.0.0.1'; // só este computador acessa (o envio de arquivos grava no seu disco)
 const CACHE = path.resolve(__dirname, process.env.CACHE_PATH || '.cache');
 const THUMB = 800; // maior lado da miniatura, em px
 fs.mkdirSync(path.join(CACHE, 'thumbs'), { recursive: true });
@@ -153,9 +155,35 @@ function stream(req, res, file, fresh) {
   });
 }
 
-http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://x'), pathname = decodeURIComponent(u.pathname);
+// Recebe um arquivo enviado pela página e grava na pasta da galeria (nunca sobrescreve: cria "nome (1).ext").
+const clean = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+/, '').replace(/[. ]+$/, '').slice(0, 150);
+async function upload(req, res, u) {
+  const host = (req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
+  if (![ 'localhost', '127.0.0.1', '[::1]', HOST ].includes(host) || req.headers['x-gallery'] !== '1' || (origin && origin !== `http://${req.headers.host}`))
+    return json(res, 403, { error: 'Pedido não permitido.' });
+  let dir = safe(u.searchParams.get('path') || '');
+  const sub = (u.searchParams.get('sub') || '').split(/[\\/]+/).map(clean).filter(Boolean);
+  if (dir && sub.length) { dir = path.join(dir, ...sub); if (!dir.startsWith(ROOT + path.sep)) dir = null; }
+  if (!dir) return json(res, 400, { error: 'Pasta inválida.' });
+  const name = clean(u.searchParams.get('name') || '');
+  if (!name || !kind(name)) return json(res, 400, { error: 'Tipo de arquivo não suportado.' });
+  await fs.promises.mkdir(dir, { recursive: true });
+  const ext = path.extname(name), base = name.slice(0, -ext.length); let final = path.join(dir, name), n = 0;
+  while (fs.existsSync(final)) final = path.join(dir, `${base} (${++n})${ext}`);
+  const tmp = final + '.part';
   try {
+    await new Promise((ok, fail) => pipeline(req, fs.createWriteStream(tmp), e => e ? fail(e) : ok()));
+    await fs.promises.rename(tmp, final);
+  } catch (e) { fs.unlink(tmp, () => {}); return json(res, 500, { error: 'Falha ao gravar o arquivo.' }); }
+  scanCache.clear();
+  json(res, 200, { name: path.basename(final), src: enc(relOf(final)) });
+}
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'); let pathname;
+  try { pathname = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end(); }
+  try {
+    if (pathname === '/api/upload' && req.method === 'POST') return await upload(req, res, u);
     if (pathname === '/api/list') {
       const dir = safe(u.searchParams.get('path') || '');
       if (!dir) return json(res, 400, { error: 'Caminho inválido.' });
@@ -178,7 +206,7 @@ http.createServer(async (req, res) => {
   } catch (e) {
     json(res, e.code === 'ENOENT' ? 404 : 500, { error: e.code === 'ENOENT' ? `Pasta não encontrada: ${ROOT}` : e.message, root: ROOT });
   }
-}).listen(PORT, () => {
+}).listen(PORT, HOST, () => {
   console.log(`\n  Galeria rodando em http://localhost:${PORT}\n  Pasta: ${ROOT}`);
   console.log(`  Miniaturas de fotos: ${sharp ? 'ativas' : 'DESATIVADAS (rode: npm install)'}`);
   console.log(`  Miniaturas de vídeos: ${FFMPEG ? 'ativas' : 'desativadas (instale o ffmpeg para ativar)'}\n`);

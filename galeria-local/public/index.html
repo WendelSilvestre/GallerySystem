@@ -14,6 +14,7 @@
   <div class="seg" id="filter" role="group" aria-label="Tipo">
     <button data-v="all" class="on">Tudo</button><button data-v="image">Fotos</button><button data-v="video">Vídeos</button>
   </div>
+  <button class="btn" id="upBtn" type="button"><svg viewBox="0 0 14 14"><path d="M7 1.5v11M1.5 7h11"/></svg>Enviar</button>
   <div class="dd" id="sort">
     <button class="ddb" type="button" aria-haspopup="listbox"><span>Mais recentes</span><svg viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5"/></svg></button>
     <ul class="ddm" role="listbox" hidden>
@@ -33,6 +34,18 @@
   <button class="nav prev" aria-label="Anterior">‹</button><button class="nav next" aria-label="Próximo">›</button>
   <div class="lbbar"><span id="cap"></span><span id="speeds" class="seg"></span><button id="close" aria-label="Fechar">Fechar</button></div>
 </div>
+<div id="up" class="modal" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="upTitle">
+    <h2 id="upTitle">Adicionar à galeria</h2>
+    <p class="dest">Salvar em: <b id="dest"></b></p>
+    <div id="drop" class="drop" tabindex="0"><b>Arraste arquivos aqui</b><span>clique para escolher ou cole com Ctrl+V</span></div>
+    <input id="file" type="file" multiple accept="image/*,video/*" hidden>
+    <ul id="items" class="items"></ul>
+    <label class="sub">Subpasta (opcional) <input id="sub" class="field" type="text" placeholder="ex.: Viagem 2026" autocomplete="off" spellcheck="false"></label>
+    <div class="actions"><span id="upMsg"></span><button id="upCancel" class="btn" type="button">Cancelar</button><button id="upGo" class="btn pri" type="button" disabled>Salvar</button></div>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
 <script src="/app.js"></script>
 </body>
 </html>

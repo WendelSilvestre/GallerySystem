@@ -166,4 +166,92 @@ sl.onkeydown = e => {
 };
 sl.style.setProperty('--p', (S.dens - 2) / 6);
 addEventListener('hashchange', load);
+
+// ---------- Envio de arquivos (escolher, arrastar ou colar) ----------
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv', 'video/x-matroska': 'mkv' };
+const OKEXT = /\.(jpe?g|png|gif|webp|avif|bmp|svg|mp4|webm|mov|m4v|ogv|mkv)$/i;
+const up = { items: [], busy: false };
+const upOpen = () => !$('#up').hidden;
+const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+const toast = msg => { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t.tm); t.tm = setTimeout(() => t.hidden = true, 3500); };
+
+function addFiles(list) {
+  let skipped = 0;
+  for (const f of list) {
+    let name = f.name || '';
+    if (!OKEXT.test(name)) { const ext = EXT[f.type]; if (!ext) { skipped++; continue; } name = (name.replace(/\.[^.]*$/, '') || 'colado') + '.' + ext; }
+    if (/^image\.\w+$/i.test(name)) name = 'colado-' + stamp() + name.slice(5); // prints e imagens coladas chegam como "image.png"
+    up.items.push({ file: f, name, status: 'wait' });
+  }
+  $('#upMsg').textContent = skipped ? `${skipped} arquivo(s) ignorado(s): só fotos e vídeos.` : '';
+  renderItems();
+}
+
+function renderItems() {
+  const ul = $('#items'); ul.innerHTML = '';
+  up.items.forEach((it, i) => {
+    const li = document.createElement('li'); it.el = li;
+    const isImg = it.file.type.startsWith('image/');
+    const th = document.createElement(isImg ? 'img' : 'div'); th.className = 'th';
+    if (isImg) { it.url ||= URL.createObjectURL(it.file); th.src = it.url; th.alt = ''; } else th.textContent = '▶';
+    const nm = document.createElement('div'); nm.className = 'nm';
+    nm.innerHTML = `<span>${esc(it.name)}</span><small>${fmt(it.file.size)}</small>`;
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Remover'; x.disabled = up.busy;
+    x.onclick = () => { if (it.url) URL.revokeObjectURL(it.url); up.items.splice(i, 1); renderItems(); };
+    const pg = document.createElement('i'); pg.className = 'prog';
+    li.append(th, nm, x, pg); ul.append(li);
+  });
+  $('#upGo').disabled = up.busy || !up.items.length;
+  $('#upGo').textContent = up.items.length > 1 ? `Salvar ${up.items.length} arquivos` : 'Salvar';
+}
+const paint = (it, text, cls) => { const s = it.el?.querySelector('small'); if (s) { s.textContent = text; s.className = cls || ''; } if (it.el) it.el.querySelector('.prog').style.width = ((it.pct || 0) * 100) + '%'; };
+
+function openUp(files) {
+  const d = S.data; $('#dest').textContent = d ? (S.path ? d.root + '/' + S.path : d.root) : '';
+  $('#up').hidden = false; if (files?.length) addFiles(files); else renderItems();
+}
+function closeUp() { if (up.busy) return; up.items.forEach(i => i.url && URL.revokeObjectURL(i.url)); up.items = []; $('#up').hidden = true; $('#sub').value = ''; $('#upMsg').textContent = ''; }
+
+const send = it => new Promise(done => {
+  const x = new XMLHttpRequest();
+  x.open('POST', '/api/upload?' + new URLSearchParams({ path: S.path, sub: $('#sub').value.trim(), name: it.name }));
+  x.setRequestHeader('X-Gallery', '1');
+  x.upload.onprogress = e => { it.pct = e.loaded / e.total; paint(it, `Enviando ${Math.round(it.pct * 100)}%`); };
+  x.onload = () => {
+    if (x.status === 200) { it.status = 'ok'; it.pct = 1; paint(it, 'Salvo ✓', 'okk'); }
+    else { it.status = 'err'; let m = 'Falha no envio'; try { m = JSON.parse(x.responseText).error || m; } catch {} paint(it, m, 'err'); }
+    done();
+  };
+  x.onerror = () => { it.status = 'err'; paint(it, 'Sem conexão com o servidor', 'err'); done(); };
+  x.send(it.file);
+});
+
+async function saveAll() {
+  up.busy = true; renderItems(); $('#upCancel').disabled = true; $('#upMsg').textContent = 'Enviando…';
+  for (const it of up.items) { it.pct = 0; await send(it); }
+  const ok = up.items.filter(i => i.status === 'ok').length, bad = up.items.length - ok;
+  up.busy = false; $('#upCancel').disabled = false; $('#upGo').disabled = !bad;
+  if (ok) { await load(); toast(pl(ok, 'arquivo salvo', 'arquivos salvos') + ' na galeria'); }
+  if (!bad) closeUp();
+  else { up.items = up.items.filter(i => i.status === 'err'); up.items.forEach(i => i.status = 'wait'); renderItems(); $('#upMsg').textContent = `${pl(bad, 'arquivo falhou', 'arquivos falharam')}. Tente de novo.`; }
+}
+
+$('#upBtn').onclick = () => openUp([]);
+$('#upCancel').onclick = closeUp;
+$('#upGo').onclick = saveAll;
+$('#up').onclick = e => { if (e.target.id === 'up') closeUp(); };
+$('#drop').onclick = () => $('#file').click();
+$('#drop').onkeydown = e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), $('#file').click());
+$('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+['dragenter', 'dragover'].forEach(t => $('#drop').addEventListener(t, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => $('#drop').addEventListener(t, () => $('#drop').classList.remove('over')));
+const hasFiles = e => e.dataTransfer?.types?.includes('Files');
+addEventListener('dragover', e => hasFiles(e) && e.preventDefault());
+addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); if (up.busy) return; if (upOpen()) addFiles([...e.dataTransfer.files]); else openUp([...e.dataTransfer.files]); });
+addEventListener('paste', e => { // Ctrl+V com imagem ou arquivo copiado: abre o envio já com o arquivo
+  const files = [...(e.clipboardData?.files || [])]; if (!files.length || up.busy) return;
+  e.preventDefault(); if (upOpen()) addFiles(files); else openUp(files);
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && upOpen()) closeUp(); });
+
 load();
