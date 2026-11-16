@@ -1,7 +1,8 @@
 {
   "name": "galeria-local",
-  "version": "1.0.0",
-  "description": "Galeria local de imagens e vídeos, sem dependências",
+  "version": "2.0.0",
+  "description": "Galeria local de imagens e vídeos",
   "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" }
+  "engines": { "node": ">=18.17" },
+  "optionalDependencies": { "sharp": "^0.33.5" }
 }
