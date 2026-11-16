@@ -69,8 +69,10 @@ h1{font:600 clamp(34px,5vw,64px)/1.05 var(--serif);letter-spacing:-.02em}
 .nav{position:absolute;top:50%;translate:0 -50%;background:#ffffff14;border:0;color:#fff;width:48px;height:48px;border-radius:50%;font-size:30px;cursor:pointer;transition:background-color .15s}
 .nav:hover{background:#ffffff30}.prev{left:14px}.next{right:14px}
 .lbbar{position:absolute;inset:0 0 auto;display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 18px;color:#ddd}
-.lbbar .seg{background:#ffffff14;border-color:transparent}.lbbar #close{background:#ffffff14;border:0;border-radius:999px;padding:6px 16px;cursor:pointer;transition:background-color .15s}
-.lbbar #close:hover{background:#ffffff30}
+.lbbar .seg{background:#ffffff14;border-color:transparent}.lbbar .lbb{background:#ffffff14;border:0;border-radius:999px;padding:6px 16px;cursor:pointer;transition:background-color .15s}
+.lbbar .lbb:hover{background:#ffffff30}
+.lbbar .lbb.danger:hover{background:#ff5a5a66}
+.lbact{display:flex;gap:8px}
 #cap{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Botões e janela de envio */
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 16px;cursor:pointer;transition:border-color .15s,filter .15s}
@@ -99,7 +101,32 @@ h1{font:600 clamp(34px,5vw,64px)/1.05 var(--serif);letter-spacing:-.02em}
 .field:hover{border-color:var(--mute)}.field:focus{border-color:var(--acc)}
 .actions{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:22px}
 #upMsg{margin-right:auto;color:var(--mute);font-size:13px}
-.toast{position:fixed;left:50%;bottom:28px;translate:-50% 0;z-index:40;background:var(--acc);color:#14101f;font-weight:600;padding:10px 20px;border-radius:999px;box-shadow:0 14px 40px -10px #000}
+.toast{position:fixed;left:50%;bottom:92px;translate:-50% 0;z-index:40;background:var(--acc);color:#14101f;font-weight:600;padding:10px 20px;border-radius:999px;box-shadow:0 14px 40px -10px #000}
 .toast[hidden]{display:none}
+.toast button{margin-left:14px;background:#14101f;color:var(--acc);border:0;border-radius:999px;padding:4px 14px;font-weight:600;cursor:pointer}
+
+/* Seleção em massa */
+.tile .chk{position:absolute;left:8px;top:8px;z-index:3;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#0007;display:grid;place-items:center;opacity:0;transition:opacity .15s,background-color .15s;cursor:pointer}
+.tile:hover .chk,.sel-on .tile .chk{opacity:1}
+.chk svg{width:13px;height:13px;fill:none;stroke:#14101f;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.tile.sel{background:var(--acc)}
+.tile.sel .chk{opacity:1;background:#fff;border-color:#fff}
+.tile.sel .chk svg{opacity:1}
+.tile img,.tile video{transition:opacity .35s,transform .2s,border-radius .2s}
+.tile.sel img,.tile.sel video{transform:scale(.88);border-radius:8px}
+.sel-on .tile{cursor:pointer}
+.selbar{position:fixed;left:50%;bottom:24px;translate:-50% 0;z-index:15;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 10px 8px 22px;box-shadow:0 20px 50px -10px #000;white-space:nowrap;max-width:calc(100vw - 24px)}
+.selbar[hidden]{display:none}
+#selN{font-weight:600;margin-right:6px}
+.btn.danger{color:#ff8a8a;border-color:#ff8a8a55}
+.btn.danger:hover{background:#ff5a5a22;border-color:#ff8a8a}
+.mvc{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.mvc a{cursor:pointer;color:var(--mute)}.mvc a:hover{color:var(--text)}.mvc a:last-child{color:var(--text);font-weight:600}.mvc i{font-style:normal;color:var(--line)}
+.dirs{max-height:280px}
+.dirs li{grid-template-columns:1fr auto;padding:12px 14px;cursor:pointer;transition:background-color .15s}
+.dirs li:hover{background:var(--line)}
+.dirs li::after{content:"›";color:var(--mute);font-size:20px;line-height:1}
+.dirs:empty::before{content:"Sem subpastas aqui";color:var(--mute);padding:8px 4px}
+@media(max-width:700px){#selAll{display:none}}
 @media(max-width:700px){.stage{padding:56px 8px}.sl{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

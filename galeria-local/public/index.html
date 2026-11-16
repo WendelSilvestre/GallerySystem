@@ -32,7 +32,7 @@
 <div id="lb" class="lb" hidden>
   <div class="stage" id="stage"></div>
   <button class="nav prev" aria-label="Anterior">‹</button><button class="nav next" aria-label="Próximo">›</button>
-  <div class="lbbar"><span id="cap"></span><span id="speeds" class="seg"></span><button id="close" aria-label="Fechar">Fechar</button></div>
+  <div class="lbbar"><span id="cap"></span><span id="speeds" class="seg"></span><span class="lbact"><button id="lbMove" class="lbb">Mover</button><button id="lbDel" class="lbb danger">Excluir</button><button id="close" class="lbb" aria-label="Fechar">Fechar</button></span></div>
 </div>
 <div id="up" class="modal" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="upTitle">
@@ -43,6 +43,23 @@
     <ul id="items" class="items"></ul>
     <label class="sub">Subpasta (opcional) <input id="sub" class="field" type="text" placeholder="ex.: Viagem 2026" autocomplete="off" spellcheck="false"></label>
     <div class="actions"><span id="upMsg"></span><button id="upCancel" class="btn" type="button">Cancelar</button><button id="upGo" class="btn pri" type="button" disabled>Salvar</button></div>
+  </div>
+</div>
+<div id="selbar" class="selbar" hidden>
+  <span id="selN"></span>
+  <button id="selAll" class="btn" type="button">Selecionar tudo</button>
+  <button id="selMove" class="btn" type="button">Mover</button>
+  <button id="selDel" class="btn danger" type="button">Excluir</button>
+  <button id="selClear" class="btn" type="button" aria-label="Limpar seleção">✕</button>
+</div>
+<div id="mv" class="modal" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="mvTitle">
+    <h2 id="mvTitle">Mover para…</h2>
+    <p class="dest">Movendo <b id="mvCount"></b> para <b id="mvDest"></b></p>
+    <nav id="mvCrumbs" class="mvc" aria-label="Pasta de destino"></nav>
+    <ul id="mvList" class="items dirs"></ul>
+    <label class="sub">Nova pasta aqui <input id="mvNew" class="field" type="text" placeholder="opcional" autocomplete="off" spellcheck="false"></label>
+    <div class="actions"><span id="mvMsg"></span><button id="mvCancel" class="btn" type="button">Cancelar</button><button id="mvGo" class="btn pri" type="button">Mover para aqui</button></div>
   </div>
 </div>
 <div id="toast" class="toast" hidden></div>

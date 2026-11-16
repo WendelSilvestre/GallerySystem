@@ -111,7 +111,7 @@ async function list(dir) {
   }));
   const files = await Promise.all(ents.filter(e => e.isFile() && kind(e.name)).map(e => light(async () => {
     const p = path.join(dir, e.name), st = await fs.promises.stat(p), k = kind(e.name), rel = relOf(p), m = await getMeta(p, rel, st, k);
-    return { name: e.name, kind: k, size: st.size, mtime: st.mtimeMs, src: enc(rel), w: m.w, h: m.h, d: m.d };
+    return { name: e.name, path: rel, kind: k, size: st.size, mtime: st.mtimeMs, src: enc(rel), w: m.w, h: m.h, d: m.d };
   })));
   folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return { root: path.basename(ROOT), folders, files, caps: { image: !!sharp, video: FFMPEG } };
@@ -158,9 +158,7 @@ function stream(req, res, file, fresh) {
 // Recebe um arquivo enviado pela página e grava na pasta da galeria (nunca sobrescreve: cria "nome (1).ext").
 const clean = s => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+/, '').replace(/[. ]+$/, '').slice(0, 150);
 async function upload(req, res, u) {
-  const host = (req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
-  if (![ 'localhost', '127.0.0.1', '[::1]', HOST ].includes(host) || req.headers['x-gallery'] !== '1' || (origin && origin !== `http://${req.headers.host}`))
-    return json(res, 403, { error: 'Pedido não permitido.' });
+  if (!guard(req)) return json(res, 403, { error: 'Pedido não permitido.' });
   let dir = safe(u.searchParams.get('path') || '');
   const sub = (u.searchParams.get('sub') || '').split(/[\\/]+/).map(clean).filter(Boolean);
   if (dir && sub.length) { dir = path.join(dir, ...sub); if (!dir.startsWith(ROOT + path.sep)) dir = null; }
@@ -179,11 +177,96 @@ async function upload(req, res, u) {
   json(res, 200, { name: path.basename(final), src: enc(relOf(final)) });
 }
 
+// ---------- Proteção, lixeira, excluir e mover ----------
+// Só aceita pedidos feitos pela própria página (cabeçalho próprio + origem/host locais).
+const guard = req => {
+  const host = (req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
+  return ['localhost', '127.0.0.1', '[::1]', HOST].includes(host) && req.headers['x-gallery'] === '1' && (!origin || origin === `http://${req.headers.host}`);
+};
+const readJson = req => new Promise((ok, fail) => {
+  let b = ''; req.on('data', c => { b += c; if (b.length > 2e6) { fail(new Error('Pedido grande demais')); req.destroy(); } });
+  req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { fail(e); } }); req.on('error', fail);
+});
+const hidden = rel => rel.split(/[\\/]+/).some(s => s.startsWith('.'));
+const srcFile = rel => { if (typeof rel !== 'string' || hidden(rel)) return null; const p = safe(rel); return p && p !== ROOT && kind(p) ? p : null; };
+const uniq = (dir, name) => { const ext = path.extname(name), base = name.slice(0, name.length - ext.length); let f = path.join(dir, name), n = 0; while (fs.existsSync(f)) f = path.join(dir, `${base} (${++n})${ext}`); return f; };
+async function moveFile(a, b) { try { await fs.promises.rename(a, b); } catch (e) { if (e.code !== 'EXDEV') throw e; await fs.promises.copyFile(a, b); await fs.promises.unlink(a); } }
+
+// Lixeira: .trash dentro da própria galeria (pasta oculta, não aparece na página). Dá para desfazer.
+const TRASH = path.join(ROOT, '.trash');
+async function toTrash(p) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7), file = id + '__' + path.basename(p);
+  await fs.promises.mkdir(TRASH, { recursive: true });
+  await moveFile(p, path.join(TRASH, file));
+  await fs.promises.writeFile(path.join(TRASH, id + '.json'), JSON.stringify({ file, from: relOf(p) }));
+  return id;
+}
+(async () => { // limpa da lixeira o que for mais antigo que TRASH_DAYS (0 = nunca limpar)
+  const days = +(process.env.TRASH_DAYS ?? 30); if (!days) return;
+  try { for (const f of await fs.promises.readdir(TRASH)) {
+    if (!f.endsWith('.json')) continue; const jf = path.join(TRASH, f);
+    if (Date.now() - (await fs.promises.stat(jf)).mtimeMs < days * 864e5) continue;
+    try { const m = JSON.parse(await fs.promises.readFile(jf, 'utf8')); await fs.promises.unlink(path.join(TRASH, path.basename(m.file))); } catch {}
+    await fs.promises.unlink(jf);
+  } } catch {}
+})();
+
+async function delFiles(req, res) {
+  if (!guard(req)) return json(res, 403, { error: 'Pedido não permitido.' });
+  const { paths } = await readJson(req), done = [], failed = [];
+  for (const rel of (Array.isArray(paths) ? paths : []).slice(0, 10000)) {
+    const p = srcFile(rel); if (!p) { failed.push({ path: rel, error: 'Arquivo inválido' }); continue; }
+    try { done.push({ path: rel, id: await toTrash(p) }); } catch { failed.push({ path: rel, error: 'Não foi possível excluir (arquivo em uso?)' }); }
+  }
+  scanCache.clear(); json(res, 200, { done, failed });
+}
+async function restoreFiles(req, res) {
+  if (!guard(req)) return json(res, 403, { error: 'Pedido não permitido.' });
+  const { ids } = await readJson(req); let restored = 0;
+  for (const id of (Array.isArray(ids) ? ids : []).slice(0, 10000)) {
+    if (!/^[a-z0-9]+$/.test(String(id))) continue;
+    try {
+      const jf = path.join(TRASH, id + '.json'), m = JSON.parse(await fs.promises.readFile(jf, 'utf8'));
+      const d = path.dirname(m.from), dir = safe(d === '.' ? '' : d); if (!dir) continue;
+      await fs.promises.mkdir(dir, { recursive: true });
+      await moveFile(path.join(TRASH, path.basename(m.file)), uniq(dir, path.basename(m.from)));
+      await fs.promises.unlink(jf); restored++;
+    } catch {}
+  }
+  scanCache.clear(); json(res, 200, { restored });
+}
+async function moveFiles(req, res) {
+  if (!guard(req)) return json(res, 403, { error: 'Pedido não permitido.' });
+  const { paths, dest, newFolder } = await readJson(req);
+  let dir = typeof dest === 'string' && !hidden(dest) ? safe(dest) : null;
+  const sub = String(newFolder || '').split(/[\\/]+/).map(clean).filter(Boolean);
+  if (dir && sub.length) { dir = path.join(dir, ...sub); if (!dir.startsWith(ROOT + path.sep)) dir = null; }
+  if (!dir) return json(res, 400, { error: 'Pasta de destino inválida.' });
+  await fs.promises.mkdir(dir, { recursive: true });
+  let moved = 0; const failed = [];
+  for (const rel of (Array.isArray(paths) ? paths : []).slice(0, 10000)) {
+    const p = srcFile(rel); if (!p) { failed.push({ path: rel, error: 'Arquivo inválido' }); continue; }
+    if (path.dirname(p) === dir) { failed.push({ path: rel, error: 'Já está nesta pasta' }); continue; }
+    try { await moveFile(p, uniq(dir, path.basename(p))); moved++; } catch { failed.push({ path: rel, error: 'Não foi possível mover (arquivo em uso?)' }); }
+  }
+  scanCache.clear(); json(res, 200, { moved, failed, dest: relOf(dir) });
+}
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); let pathname;
   try { pathname = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end(); }
   try {
-    if (pathname === '/api/upload' && req.method === 'POST') return await upload(req, res, u);
+    if (req.method === 'POST') {
+      if (pathname === '/api/upload') return await upload(req, res, u);
+      if (pathname === '/api/delete') return await delFiles(req, res);
+      if (pathname === '/api/restore') return await restoreFiles(req, res);
+      if (pathname === '/api/move') return await moveFiles(req, res);
+    }
+    if (pathname === '/api/dirs') { // só os nomes das subpastas (rápido), para o seletor de destino
+      const dir = safe(u.searchParams.get('path') || ''); if (!dir) return json(res, 400, { error: 'Caminho inválido.' });
+      const ents = await fs.promises.readdir(dir, { withFileTypes: true });
+      return json(res, 200, { dirs: ents.filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) });
+    }
     if (pathname === '/api/list') {
       const dir = safe(u.searchParams.get('path') || '');
       if (!dir) return json(res, 400, { error: 'Caminho inválido.' });

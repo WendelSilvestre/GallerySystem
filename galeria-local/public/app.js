@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s);
-const S = { path: '', data: null, filter: 'all', sort: 'recent', q: '', list: [], idx: 0, speed: 1, dens: 5 };
+const S = { sel: new Set(), last: null, path: '', data: null, filter: 'all', sort: 'recent', q: '', list: [], idx: 0, speed: 1, dens: 5 };
 const fmt = b => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return b.toFixed(i > 1 ? 1 : 0) + ' ' + u[i]; };
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const dur = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -16,13 +16,13 @@ const io = new IntersectionObserver(es => es.forEach(e => {
 const lazy = (el, src) => { el.dataset.src = src; io.observe(el); return el; };
 const fade = el => { el.addEventListener('load', () => el.classList.add('ok')); el.addEventListener('loadeddata', () => el.classList.add('ok')); return el; };
 
-async function load() {
-  S.path = decodeURIComponent(location.hash.slice(2));
+async function load(keep) {
+  const y = scrollY; S.path = decodeURIComponent(location.hash.slice(2));
   $('#stats').textContent = 'Lendo a pasta…';
   const r = await fetch('/api/list?path=' + encodeURIComponent(S.path));
   const d = await r.json();
   if (!r.ok) { $('#title').textContent = 'Pasta indisponível'; $('#stats').textContent = d.error + (d.root ? ' — confira GALLERY_PATH no arquivo .env.' : ''); $('#folders').innerHTML = $('#grid').innerHTML = ''; return; }
-  S.data = d; scrollTo(0, 0); render();
+  if (!keep) { S.sel.clear(); S.last = null; } S.data = d; render(); scrollTo(0, keep ? y : 0);
 }
 
 function folderCover(c) {
@@ -47,16 +47,18 @@ function render() {
 
   const cmp = { recent: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime, name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), size: (a, b) => b.size - a.size }[S.sort];
   S.list = d.files.filter(f => (S.filter === 'all' || f.kind === S.filter) && (!q || f.name.toLowerCase().includes(q))).sort(cmp);
+  const vis = new Set(S.list.map(f => f.path)); S.sel = new Set([...S.sel].filter(p => vis.has(p))); S.last = null;
   const grid = $('#grid'); grid.innerHTML = '';
   S.list.forEach((f, i) => { f.ar = Math.min(3, Math.max(0.4, f.w && f.h ? f.w / f.h : 1.5)); grid.append(tile(f, i)); });
-  layout();
+  layout(); paintSel();
   const e = $('#empty'); e.hidden = folders.length || S.list.length;
   e.textContent = q || S.filter !== 'all' ? 'Nada encontrado com esses filtros.' : 'Esta pasta está vazia. Coloque fotos e vídeos nela e atualize a página.';
 }
 
 function tile(f, i) {
   const t = document.createElement('div'); t.className = 'tile'; t.tabIndex = 0; f.el = t;
-  t.onclick = () => openLb(i); t.onkeydown = e => e.key === 'Enter' && openLb(i);
+  t.onclick = e => { if (e.target.closest('.chk') || S.sel.size) toggleSel(i, e.shiftKey); else openLb(i); };
+  t.onkeydown = e => { if (e.key === 'Enter') openLb(i); else if (e.key === ' ') { e.preventDefault(); toggleSel(i); } };
   if (f.kind === 'image') {
     const im = fade(lazy(Object.assign(document.createElement('img'), { alt: f.name, decoding: 'async' }), thumbUrl('image', f.src)));
     im.onerror = () => { if (!im.dataset.fb) { im.dataset.fb = 1; im.src = '/media/' + f.src; } };
@@ -74,6 +76,7 @@ function tile(f, i) {
     t.onmouseleave = () => { clearTimeout(timer); if (!pv) return; pv.pause(); if (pv.tempo) { pv.remove(); pv = null; } else pv.currentTime = 0.5; };
   }
   const n = document.createElement('span'); n.className = 'name'; n.textContent = f.name; t.append(n);
+  t.insertAdjacentHTML('beforeend', '<span class="chk" role="checkbox" title="Selecionar"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span>');
   return t;
 }
 
@@ -119,14 +122,17 @@ const markSpeed = () => $('#speeds').querySelectorAll('button').forEach(b => b.c
 
 $('#lb').onclick = e => {
   if (e.target.dataset.s) { S.speed = +e.target.dataset.s; if (vid()) vid().playbackRate = S.speed; markSpeed(); }
+  else if (e.target.id === 'lbMove') openMove([S.list[S.idx].path]);
+  else if (e.target.id === 'lbDel') delOne();
   else if (e.target.id === 'close' || e.target.id === 'stage') closeLb();
   else if (e.target.classList.contains('prev')) openLb(S.idx - 1);
   else if (e.target.classList.contains('next')) openLb(S.idx + 1);
 };
 addEventListener('keydown', e => {
-  if ($('#lb').hidden) return;
+  if ($('#lb').hidden || $('.modal:not([hidden])')) return;
   const v = vid();
   if (e.key === 'Escape') closeLb();
+  else if (e.key === 'Delete') delOne();
   else if (e.key === 'ArrowRight') e.shiftKey && v ? v.currentTime += 10 : openLb(S.idx + 1);
   else if (e.key === 'ArrowLeft') e.shiftKey && v ? v.currentTime -= 10 : openLb(S.idx - 1);
   else if (e.key === ' ' && v) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
@@ -165,7 +171,7 @@ sl.onkeydown = e => {
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); setDens(S.dens - 0.5); }
 };
 sl.style.setProperty('--p', (S.dens - 2) / 6);
-addEventListener('hashchange', load);
+addEventListener('hashchange', () => load());
 
 // ---------- Envio de arquivos (escolher, arrastar ou colar) ----------
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv', 'video/x-matroska': 'mkv' };
@@ -173,7 +179,11 @@ const OKEXT = /\.(jpe?g|png|gif|webp|avif|bmp|svg|mp4|webm|mov|m4v|ogv|mkv)$/i;
 const up = { items: [], busy: false };
 const upOpen = () => !$('#up').hidden;
 const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-const toast = msg => { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t.tm); t.tm = setTimeout(() => t.hidden = true, 3500); };
+const toast = (msg, act) => {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t.tm);
+  if (act) { const b = document.createElement('button'); b.textContent = act.label; b.onclick = () => { t.hidden = true; act.fn(); }; t.append(b); }
+  t.tm = setTimeout(() => t.hidden = true, act ? 10000 : 3500);
+};
 
 function addFiles(list) {
   let skipped = 0;
@@ -253,5 +263,83 @@ addEventListener('paste', e => { // Ctrl+V com imagem ou arquivo copiado: abre o
   e.preventDefault(); if (upOpen()) addFiles(files); else openUp(files);
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && upOpen()) closeUp(); });
+
+// ---------- Seleção, exclusão (com lixeira) e mover ----------
+const api = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'X-Gallery': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Falha na operação'); return d;
+};
+function paintSel() {
+  S.list.forEach(f => f.el.classList.toggle('sel', S.sel.has(f.path)));
+  $('#grid').classList.toggle('sel-on', S.sel.size > 0);
+  $('#selbar').hidden = !S.sel.size; $('#selN').textContent = pl(S.sel.size, 'selecionado', 'selecionados');
+}
+function toggleSel(i, range) { // Shift+clique seleciona o intervalo
+  const f = S.list[i];
+  if (range && S.last != null && S.list[S.last]) { for (let k = Math.min(S.last, i); k <= Math.max(S.last, i); k++) S.sel.add(S.list[k].path); }
+  else if (S.sel.has(f.path)) S.sel.delete(f.path); else S.sel.add(f.path);
+  S.last = i; paintSel();
+}
+
+async function deleteFiles(paths) {
+  try {
+    const d = await api('/api/delete', { paths }), ids = d.done.map(x => x.id);
+    S.sel.clear(); await load(true);
+    let msg = ids.length ? pl(ids.length, 'arquivo movido', 'arquivos movidos') + ' para a lixeira' : 'Nada foi excluído';
+    if (d.failed.length) msg += ` · ${d.failed.length} falhou (${d.failed[0].error})`;
+    toast(msg, ids.length && { label: 'Desfazer', fn: async () => { try { await api('/api/restore', { ids }); await load(true); toast('Restaurado ✓'); } catch (e) { toast(e.message); } } });
+    return ids.length;
+  } catch (e) { toast(e.message); return 0; }
+}
+async function delOne() {
+  const i = S.idx, f = S.list[i]; if (!f) return;
+  if (await deleteFiles([f.path])) S.list.length ? openLb(Math.min(i, S.list.length - 1)) : closeLb();
+}
+
+// Seletor de pasta de destino
+const mv = { paths: [], dir: '' }, mvOpen = () => !$('#mv').hidden;
+const mvLabel = () => [S.data.root, ...mv.dir.split('/'), $('#mvNew').value.trim()].filter(Boolean).join(' / ');
+function mvUpdate() { $('#mvDest').textContent = mvLabel(); $('#mvGo').disabled = mv.dir === S.path && !$('#mvNew').value.trim(); }
+async function mvBrowse(dir) {
+  mv.dir = dir; const parts = dir.split('/').filter(Boolean);
+  $('#mvCrumbs').innerHTML = [`<a data-d="">${esc(S.data.root)}</a>`, ...parts.map((p, i) => `<i>/</i><a data-d="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`)].join('');
+  mvUpdate();
+  try {
+    const d = await (await fetch('/api/dirs?path=' + encodeURIComponent(dir))).json();
+    if (mv.dir !== dir) return; $('#mvList').innerHTML = (d.dirs || []).map(n => `<li data-d="${esc(dir ? dir + '/' + n : n)}"><span>${esc(n)}</span></li>`).join('');
+  } catch { $('#mvList').innerHTML = ''; }
+}
+function openMove(paths) {
+  if (!paths.length) return; mv.paths = paths; $('#mvCount').textContent = pl(paths.length, 'arquivo', 'arquivos');
+  $('#mvNew').value = ''; $('#mvMsg').textContent = ''; $('#mv').hidden = false; mvBrowse(S.path);
+}
+const closeMv = () => { $('#mv').hidden = true; };
+async function confirmMove() {
+  $('#mvGo').disabled = true; $('#mvMsg').textContent = 'Movendo…';
+  const lbIdx = $('#lb').hidden ? null : S.idx;
+  try {
+    const d = await api('/api/move', { paths: mv.paths, dest: mv.dir, newFolder: $('#mvNew').value.trim() });
+    closeMv(); S.sel.clear(); await load(true);
+    if (lbIdx !== null) S.list.length ? openLb(Math.min(lbIdx, S.list.length - 1)) : closeLb();
+    toast(d.moved ? `${pl(d.moved, 'arquivo movido', 'arquivos movidos')} para ${d.dest || S.data.root}` + (d.failed.length ? ` · ${d.failed.length} falhou` : '') : (d.failed[0]?.error || 'Nada foi movido'));
+  } catch (e) { $('#mvMsg').textContent = e.message; mvUpdate(); }
+}
+$('#mvCrumbs').onclick = e => { const a = e.target.closest('[data-d]'); if (a) mvBrowse(a.dataset.d); };
+$('#mvList').onclick = e => { const li = e.target.closest('[data-d]'); if (li) mvBrowse(li.dataset.d); };
+$('#mvNew').oninput = mvUpdate;
+$('#mvGo').onclick = confirmMove; $('#mvCancel').onclick = closeMv;
+$('#mv').onclick = e => { if (e.target.id === 'mv') closeMv(); };
+
+$('#selAll').onclick = () => { S.list.forEach(f => S.sel.add(f.path)); paintSel(); };
+$('#selClear').onclick = () => { S.sel.clear(); paintSel(); };
+$('#selMove').onclick = () => openMove([...S.sel]);
+$('#selDel').onclick = () => deleteFiles([...S.sel]);
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && mvOpen()) return closeMv();
+  if ($('.modal:not([hidden])') || !$('#lb').hidden || e.target.matches?.('input,textarea')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); S.list.forEach(f => S.sel.add(f.path)); paintSel(); }
+  else if (e.key === 'Escape' && S.sel.size) { S.sel.clear(); paintSel(); }
+  else if (e.key === 'Delete' && S.sel.size) deleteFiles([...S.sel]);
+});
 
 load();
