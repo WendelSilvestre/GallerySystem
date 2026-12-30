@@ -2,7 +2,17 @@
   "name": "galeria-local",
   "version": "2.0.0",
   "description": "Galeria local de imagens e vídeos",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18.17" },
-  "optionalDependencies": { "sharp": "^0.33.5" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.33.5"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "jszip": "^3.10.2"
+  }
 }

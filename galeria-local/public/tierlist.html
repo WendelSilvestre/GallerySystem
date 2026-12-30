@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tierlist</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#wrap{padding:20px;display:flex;flex-direction:column;align-items:center;gap:28px}
+.fill{position:absolute;inset:0;width:100%;height:100%}td{position:relative}
+.slide{flex:none;position:relative;width:min(100%,calc((100vh - 110px)*var(--ar,1.78)));aspect-ratio:var(--ar,1.78);background:#fff;color:#000;container-type:inline-size;overflow:hidden;touch-action:none;user-select:none}
+.it{position:absolute}.it img,img.fill{display:block;pointer-events:none}.it>img{width:100%;height:100%}
+.it>.tx{position:relative}
+.it.ed{cursor:move}.it.on{outline:2px solid var(--acc)}
+.h{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--acc);border-radius:50%;cursor:nwse-resize;display:none;z-index:2}.on>.h{display:block}
+.nw{left:0;top:0}.ne{right:0;top:0;cursor:nesw-resize}.sw{left:0;bottom:0;cursor:nesw-resize}.se{right:0;bottom:0}
+.tx{width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;white-space:pre-wrap;overflow:hidden;line-height:1.15}
+table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed}td{border:1px solid #8886;text-align:center;white-space:pre-wrap;padding:0}
+</style></head><body>
+<header class="bar"><a class="btn" href="/" title="Galeria" aria-label="Voltar à galeria"><svg viewBox="0 0 16 16" style="width:18px;height:18px;stroke-width:1.6;stroke-linejoin:round"><path d="M2 7.5 8 2l6 5.5M3.500 6.5V14h3v-4h3v4h3V6.500"/></svg></a><b style="flex:1">Tierlist</b><span id="st"></span><span id="num"></span></header>
+<div id="wrap"></div>
+<script>
+const $ = s => document.querySelector(s), wrap = $('#wrap');
+const data = [], slides = [];
+let sel = null, active = 0;
+const file = new URLSearchParams(location.search).get('file') || '';
+const FQ = '&file=' + encodeURIComponent(file);
+if (file) document.querySelector('header b').textContent = document.title = file.replace(/\.pptx$/i, '');
+const el = (tag, cls, parent) => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
+const mediaUrl = m => '/api/tier/media?p=' + encodeURIComponent(m) + FQ;
+function picture(parent, m, cls = '') {
+  const i = el('img', cls, parent); i.src = mediaUrl(m);
+  i.onerror = () => { i.replaceWith(Object.assign(document.createElement('small'), { textContent: 'Imagem não exibida: ' + m.split('/').pop() })); };
+}
+async function api(i, url, opt) {
+  if (opt) $('#st').textContent = 'Salvando…';
+  try {
+    const r = await fetch(url, opt), d = await r.json(); if (!r.ok) throw new Error(d.error);
+    data[i] = d; if (d.newId) sel = { i, id: d.newId }; render(i); if (opt) $('#st').textContent = 'Salvo ✓';
+    return d;
+  } catch (e) { $('#st').textContent = e.message; if (data[i]) render(i); }
+}
+const load = i => api(i, '/api/tier/slide?slide=' + i + FQ);
+const op = (i, o) => api(i, '/api/tier/op?slide=' + i + FQ, { method: 'POST', headers: { 'x-gallery': '1' }, body: JSON.stringify(o) });
+const place = (D, e, b) => Object.assign(e.style, { left: b.x / D.cx * 100 + '%', top: b.y / D.cy * 100 + '%', width: b.w / D.cx * 100 + '%', height: b.h / D.cy * 100 + '%' });
+function text(i, box, b) {
+  const D = data[i];
+  if (!b) return;
+  box.textContent = b.text; box.style.fontSize = b.size * 12700 / D.cx * 100 + 'cqw'; if (b.color) box.style.color = b.color;
+  box.ondblclick = () => { box.contentEditable = 'plaintext-only'; box.focus(); };
+  box.onblur = () => { box.contentEditable = 'false'; const v = box.innerText.replace(/\n$/, ''); if (v !== b.text) op(i, { op: 'text', t: b.t, text: v }); };
+}
+function render(i) {
+  const D = data[i], slide = slides[i];
+  slide.innerHTML = ''; slide.style.setProperty('--ar', D.cx / D.cy); slide.style.background = D.bg || '#fff';
+  if (D.bgMedia) picture(slide, D.bgMedia, 'fill');
+  for (const it of D.items) {
+    const e = el('div', 'it' + (it.edit ? ' ed' : '') + (sel?.i === i && it.id === sel.id ? ' on' : ''), slide); place(D, e, it);
+    if (it.rot) e.style.rotate = it.rot + 'deg';
+    if (it.media) {
+      picture(e, it.media);
+      if (it.crop && e.firstChild) { // enquadramento da imagem dentro da forma
+        const [l, t, r, b] = it.crop; e.style.overflow = 'hidden';
+        Object.assign(e.firstChild.style, { position: 'absolute', left: l + '%', top: t + '%', width: 100 - l - r + '%', height: 100 - t - b + '%' });
+      }
+    }
+    if (it.type === 'shape') { if (it.fill) e.style.background = it.fill; text(i, el('div', 'tx', e), it.body); }
+    if (it.type === 'table') {
+      const t = el('table', '', e), g = el('colgroup', '', t), total = it.cols.reduce((a, b) => a + b, 0);
+      it.cols.forEach(w => el('col', '', g).style.width = w / total * 100 + '%');
+      for (const row of it.rows) {
+        const tr = el('tr', '', t); tr.style.height = row.h / it.h * 100 + '%';
+        for (const c of row.cells) if (!c.skip) { const td = el('td', '', tr); td.colSpan = c.span; if (c.fill) td.style.background = c.fill; text(i, td, c.body); if (c.media) picture(td, c.media, 'fill'); }
+      }
+    }
+    if (!it.edit) continue;
+    for (const c of ['nw', 'ne', 'sw', 'se']) el('div', 'h ' + c, e).dataset.c = c;
+    e.onpointerdown = ev => {
+      if (ev.target.isContentEditable) return;
+      sel = { i, id: it.id }; active = i; document.querySelectorAll('.it.on').forEach(x => x.classList.remove('on')); e.classList.add('on');
+      const c = ev.target.dataset.c, k = D.cx / slide.clientWidth, start = { ...it }; let b = null;
+      e.setPointerCapture(ev.pointerId);
+      e.onpointermove = m => {
+        const dx = (m.clientX - ev.clientX) * k, dy = (m.clientY - ev.clientY) * k;
+        if (!b && Math.hypot(dx, dy) < 3 * k) return;
+        b = { x: start.x, y: start.y, w: start.w, h: start.h };
+        if (c) { // o canto oposto fica fixo; mantém a proporção, Shift libera
+          const sx = c[1] === 'w' ? -1 : 1, sy = c[0] === 'n' ? -1 : 1;
+          const mw = sx < 0 ? start.x + start.w : D.cx - start.x, mh = sy < 0 ? start.y + start.h : D.cy - start.y;
+          b.w = Math.max(20 * k, Math.min(start.w + dx * sx, mw));
+          b.h = m.shiftKey ? Math.max(20 * k, Math.min(start.h + dy * sy, mh)) : b.w * start.h / start.w;
+          if (b.h > mh) { b.h = mh; b.w = b.h * start.w / start.h; }
+          if (sx < 0) b.x = start.x + start.w - b.w;
+          if (sy < 0) b.y = start.y + start.h - b.h;
+        } else {
+          b.x = Math.max(0, Math.min(start.x + dx, D.cx - b.w)); b.y = Math.max(0, Math.min(start.y + dy, D.cy - b.h));
+          // encaixa no centro do slide, como no Canva
+          if (Math.abs(b.x + b.w / 2 - D.cx / 2) < 6 * k) b.x = (D.cx - b.w) / 2;
+          if (Math.abs(b.y + b.h / 2 - D.cy / 2) < 6 * k) b.y = (D.cy - b.h) / 2;
+        }
+        place(D, e, b);
+      };
+      e.onpointerup = e.onpointercancel = () => { e.onpointermove = null; if (b) { Object.assign(it, b); op(i, { op: 'box', id: it.id, ...b }); } };
+    };
+  }
+}
+const typing = () => document.activeElement.isContentEditable;
+const deselect = () => { sel = null; document.querySelectorAll('.it.on').forEach(x => x.classList.remove('on')); };
+async function copy(cut) {
+  const { i, id } = sel;
+  await op(i, { op: 'copy', id }); if (cut) { deselect(); await op(i, { op: 'delete', id }); }
+}
+for (const type of ['copy', 'cut']) addEventListener(type, e => {
+  if (!sel || typing()) return;
+  e.preventDefault(); e.clipboardData.setData('text/plain', 'tierlist-item'); copy(type === 'cut');
+});
+async function travel(kind) {
+  $('#st').textContent = 'Salvando…';
+  try {
+    const r = await fetch('/api/tier/' + kind + '?' + FQ, { method: 'POST', headers: { 'x-gallery': '1' } }), d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    if (!d.data) { $('#st').textContent = 'Nada para ' + (kind === 'undo' ? 'desfazer' : 'refazer'); return; }
+    deselect(); data[d.slide] = d.data; render(d.slide); slides[d.slide].scrollIntoView({ block: 'nearest' }); $('#st').textContent = 'Salvo ✓';
+  } catch (e) { $('#st').textContent = e.message; }
+}
+addEventListener('paste', async ev => {
+  if (ev.clipboardData.getData('text/plain') === 'tierlist-item' && !typing()) { ev.preventDefault(); return op(active, { op: 'paste' }); }
+  const f = [...ev.clipboardData.files].find(f => f.type.startsWith('image/'));
+  const i = active, D = data[i];
+  if (!f || !D || document.activeElement.isContentEditable) return;
+  ev.preventDefault();
+  const img = await createImageBitmap(f), k = Math.min(D.cx * .2 / img.width, D.cy * .3 / img.height);
+  const w = Math.round(img.width * k), h = Math.round(img.height * k);
+  await api(i, `/api/tier/image?slide=${i}&x=${Math.round((D.cx - w) / 2)}&y=${Math.round((D.cy - h) / 2)}&w=${w}&h=${h}${FQ}`, { method: 'POST', headers: { 'x-gallery': '1', 'Content-Type': f.type }, body: f });
+});
+let nudge;
+addEventListener('keydown', async e => {
+  if (typing()) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && (k === 'z' || k === 'y')) { e.preventDefault(); return travel(k === 'y' || e.shiftKey ? 'redo' : 'undo'); }
+  if (k === 'escape') return deselect();
+  if (!sel) return;
+  const { i, id } = sel, D = data[i], it = D.items.find(x => x.id === id); if (!it) return;
+  if (mod && k === 'd') { e.preventDefault(); await op(i, { op: 'copy', id }); return op(i, { op: 'paste' }); }
+  if (k === 'delete' || k === 'backspace') { e.preventDefault(); deselect(); return op(i, { op: 'delete', id }); }
+  const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+  if (!dir) return;
+  e.preventDefault();
+  const step = D.cx / 1000 * (e.shiftKey ? 10 : 1);
+  it.x = Math.max(0, Math.min(it.x + dir[0] * step, D.cx - it.w)); it.y = Math.max(0, Math.min(it.y + dir[1] * step, D.cy - it.h));
+  render(i); clearTimeout(nudge);
+  nudge = setTimeout(() => op(i, { op: 'box', id, x: it.x, y: it.y, w: it.w, h: it.h }), 400);
+});
+addEventListener('pointerdown', e => { if (!e.target.closest('.it.ed')) deselect(); });
+// o slide sob o mouse (ou clicado) é o que recebe o Ctrl+V
+function addSlide(i) {
+  const s = slides[i] = el('div', 'slide', wrap);
+  s.onpointerenter = s.onpointerdown = () => { active = i; $('#num').textContent = `${i + 1} / ${slides.length}`; };
+}
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; io.unobserve(e.target); load(slides.indexOf(e.target));
+}), { rootMargin: '800px 0px' });
+(async () => {
+  addSlide(0);
+  const d = await load(0); if (!d) return;
+  for (let i = 1; i < d.count; i++) { addSlide(i); slides[i].style.setProperty('--ar', d.cx / d.cy); }
+  slides.slice(1).forEach(s => io.observe(s));
+  $('#num').textContent = `1 / ${d.count}`;
+})();
+</script></body></html>

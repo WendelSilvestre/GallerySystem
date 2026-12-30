@@ -256,6 +256,7 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); let pathname;
   try { pathname = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end(); }
   try {
+    if (pathname.startsWith('/api/tier/')) return await require('./tierlist')(req, res, u, pathname, guard, json);
     if (req.method === 'POST') {
       if (pathname === '/api/upload') return await upload(req, res, u);
       if (pathname === '/api/delete') return await delFiles(req, res);
